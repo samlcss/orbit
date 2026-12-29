@@ -26,10 +26,15 @@
 |---|---|
 | Hover the name | All three hero lines decrypt into a hidden message, with a typing caret running along. The star sends a pulse when it's done. |
 | Click on empty space | The cursors draw a shape around the click and it fills in: ✦ star → ♥ heart → ∞ infinity → 〰 wave → △ triangle → @ spiral |
+| Hold, then let go | The cursors gather and spin faster and faster under the pointer, then burst into a bigger shape. The longer you hold, the bigger it gets |
 | Go near a link | The orbit tightens a little, as if focusing on it |
 | `talk to me on discord` | Copies the Discord username to the clipboard |
-| `◐ light / dark` | Switches theme. The cursors and the star fade from red to pastel |
+| `◐ light / dark` | Switches theme and remembers it. The cursors and the star fade from red to pastel |
 | `skip` / `rebuild` / `1x` | Controls in the bottom bar: skip the build, run it again, or speed it up (1x / 2x / 4x) |
+
+**On a phone:** the cursors orbit the star. Tap or hold empty space to draw, and tap the name for the hidden message.
+
+**Reduced motion:** if your system asks for less motion, the page appears already built and stays still.
 
 ## ✦ Built with
 
@@ -53,7 +58,8 @@ orbit/
 ├── index.html   # page structure and texts
 ├── style.css    # visual style and themes
 ├── script.js    # all the animation logic
-├── preview.gif  # the demo above
+├── assets/
+│   └── preview.gif  # the demo above
 └── README.md
 ```
 
