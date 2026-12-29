@@ -18,14 +18,14 @@ function setM(k,m,force){const a=cur[k];if(a.m===m&&!force)return;a.m=m;a.el.inn
 function mv(k,x,y,ms,deg,ease){const a=cur[k];a.x=x;a.y=y;a.el.style.transition=`transform ${ms}ms ${ease||'cubic-bezier(.45,0,.2,1)'},opacity .4s`;a.el.style.transform=`translate(${x}px,${y}px)`+(deg!=null?` rotate(${deg}deg)`:'');}
 function rip(x,y){const r=document.createElement('div');r.className='rip';r.style.left=x+'px';r.style.top=y+'px';ov.appendChild(r);setTimeout(()=>r.remove(),520);}
 
-/* tema */
+/* theme */
 function paint(){const l=document.body.classList.contains('light');
   cur.forEach((a,k)=>{a.el.style.setProperty('--cc',l?PASTEL[k%PASTEL.length]:'var(--acc)');a.el.style.setProperty('--cs',l?'rgba(17,17,17,.7)':'#000');
     a.el.style.setProperty('--cdel',(k*45)+'ms');if(!a.m)setM(k,'arrow');});
   const t=$('#tg');t.dataset.full=l?'◐ dark':'◐ light';if(t.classList.contains('on'))setT(t,t.dataset.full.length);}
 function setTheme(light){document.body.classList.toggle('light',light);paint();}
 
-/* motor de construção */
+/* build engine */
 let run=0,speed=1,state='gate',queue=[],active=new Set(),total=0,done=0,touring=true;
 const D=ms=>ms*1.75/speed;
 function w(ms){const id=run;return new Promise(r=>setTimeout(r,ms)).then(()=>{if(id!==run)throw 'abort'});}
@@ -65,12 +65,12 @@ function mkBox(x,y,W,H){const b=document.createElement('div');b.className='sel';
   b.innerHTML=`<i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><b>${Math.round(W)} × ${Math.round(H)}</b>`;ov.appendChild(b);return b;}
 async function layer(k,e){
   const r=e.getBoundingClientRect(),x=r.left+scrollX,y=r.top+scrollY,W=r.width,H=r.height,a=cur[k];
-  /* linha: o agente "risca" da esquerda para a direita */
+  /* line: the agent draws it from left to right */
   if(e.classList.contains('ln')){
     setM(k,'arrow');let t=D(Math.min(220+Math.hypot(a.x-x,a.y-y)*.5,700));mv(k,x,y,t);await w(t);
     setM(k,'cross');t=D(900);e.style.transition=`clip-path ${t}ms cubic-bezier(.5,0,.2,1)`;e.classList.add('on');mv(k,x+W,y,t);await w(t);rip(a.x,a.y);return;
   }
-  /* bloco arrastável: nasce fora do lugar e é arrastado até a posição */
+  /* draggable block: starts out of place and is dragged into position */
   const drag=e.classList.contains('drag');
   const ox=drag?(Math.random()<.5?-1:1)*(50+Math.random()*50):0,oy=drag?18+Math.random()*26:0;
   setM(k,'arrow');const t1=D(Math.min(220+Math.hypot(a.x-x-ox,a.y-y-oy)*.5,700));mv(k,x+ox,y+oy,t1);await w(t1);
@@ -99,7 +99,6 @@ async function agent(k){
     if(!e){await idle(k);continue;}
     active.add(e);try{await layer(k,e);}finally{active.delete(e);}done++;hud();}
 }
-/* agente ocioso: um pequeno voo livre */
 /* an agent with nothing to build yet goes to help: it hovers around a piece someone else is working on, or scouts the next one */
 async function idle(k){
   const a=cur[k];setM(k,'arrow');
@@ -115,10 +114,11 @@ async function idle(k){
 /* ===== orbit: an invisible ring around the mouse. Each cursor has its own orbit centre that glides after the mouse
    (critically damped, so it eases out and back in with no jerk), then rides the ring clockwise around that centre ===== */
 const mouse={x:0,y:0,set:false}  /* viewport coordinates, so the orbit stays with the pointer while the page scrolls */,fx={burst:null,tight:0,form:null,hold:0};
-const FL={ph:0,t:0};
+const FL={t:0};
 const AG=cur.map((_,k)=>{const u=((k*5)%N)/(N-1),v=((k*7)%N)/(N-1),w=((k*3)%N)/(N-1);
   return{vx:0,vy:0,cx:null,cy:null,cvx:0,cvy:0,th:k/N*Math.PI*2,R:(78+u*22)*(TOUCH?.62:1),w:1.15+v*.45,wc:3.2+w*2.2,ph:k*1.7,corr:0};});
 const TAU=Math.PI*2,IDEAL=TAU/N;
+const wrap=a=>((a%TAU)+TAU)%TAU;
 function anchor(){
   if(TOUCH){const s=$('#star').getBoundingClientRect();return{x:Math.min(s.left+s.width/2,innerWidth-66)+scrollX,y:s.top+s.height/2+scrollY};}   // no mouse: the ring's home is the star
   const h=$('#nm').getBoundingClientRect();return{x:h.left+scrollX+Math.min(h.width*.45,300),y:h.top+scrollY+h.height/2};}
@@ -134,12 +134,12 @@ function sample(fn,closed){const M=1600,raw=[];for(let i=0;i<=M;i++)raw.push(fn(
     out.push({x:p[0]+(q[0]-p[0])*f,y:p[1]+(q[1]-p[1])*f,ang:Math.atan2(q[1]-p[1],q[0]-p[0])});}
   out.closed=closed;out.d='M'+raw.filter((_,i)=>i%8===0).map(v=>v[0].toFixed(3)+' '+v[1].toFixed(3)).join('L')+(closed?'Z':'');
   return out;}
-const T=Math.PI*2,sg=(v,e)=>Math.sign(v)*Math.abs(v)**e;
+const sg=(v,e)=>Math.sign(v)*Math.abs(v)**e;
 const SHAPES=[
-  {name:'star',size:105,pts:sample(u=>{const t=u*T;return[sg(Math.cos(t),3.4),sg(Math.sin(t),3.4)];},true)},
-  {name:'heart',size:84,pts:sample(u=>{const t=u*T;return[16*Math.sin(t)**3/16,-(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))/16+.1];},true)},
-  {name:'infinity',size:108,pts:sample(u=>{const t=u*T,d=1+Math.sin(t)**2;return[1.3*Math.cos(t)/d,1.3*Math.sin(t)*Math.cos(t)/d];},true)},
-  {name:'wave',size:108,pts:sample(u=>{const x=-1.3+u*2.6;return[x,.38*Math.sin(u*T*1.5)];},false)},
+  {name:'star',size:105,pts:sample(u=>{const t=u*TAU;return[sg(Math.cos(t),3.4),sg(Math.sin(t),3.4)];},true)},
+  {name:'heart',size:84,pts:sample(u=>{const t=u*TAU;return[16*Math.sin(t)**3/16,-(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))/16+.1];},true)},
+  {name:'infinity',size:108,pts:sample(u=>{const t=u*TAU,d=1+Math.sin(t)**2;return[1.3*Math.cos(t)/d,1.3*Math.sin(t)*Math.cos(t)/d];},true)},
+  {name:'wave',size:108,pts:sample(u=>{const x=-1.3+u*2.6;return[x,.38*Math.sin(u*TAU*1.5)];},false)},
   {name:'triangle',size:95,pts:sample(u=>{const V=[[0,-1],[.95,.65],[-.95,.65]],s3=u*3,i=Math.min(2,Math.floor(s3)),f=s3-i,A=V[i],B=V[(i+1)%3];return[A[0]+(B[0]-A[0])*f,A[1]+(B[1]-A[1])*f];},true)},
   {name:'spiral',size:100,pts:sample(u=>{const t=.4+u*3.2*Math.PI,r=t/(3.6*Math.PI);return[r*Math.cos(t),r*Math.sin(t)];},false)},
 ];
@@ -194,9 +194,9 @@ function step(dt,c){
   FL.t+=dt;tg+=(fx.tight-tg)*Math.min(1,dt*5);
   const bu=fx.burst,q=charge();fx.burst=null;
   // keep the ring even: a cursor with more empty space ahead than behind speeds up, a crowded one slows down
-  const ord=AG.map((p,i)=>i).sort((i,j)=>((AG[i].th%TAU)+TAU)%TAU-((AG[j].th%TAU)+TAU)%TAU);
+  const ord=AG.map((p,i)=>i).sort((i,j)=>wrap(AG[i].th)-wrap(AG[j].th));
   for(let n=0;n<N;n++){const p=AG[ord[n]],ah=AG[ord[(n+1)%N]],bh=AG[ord[(n-1+N)%N]];
-    const t0=((p.th%TAU)+TAU)%TAU,ga=((((ah.th%TAU)+TAU)%TAU-t0)+TAU)%TAU||TAU,gb=((t0-(((bh.th%TAU)+TAU)%TAU))+TAU)%TAU||TAU;
+    const ga=wrap(ah.th-p.th)||TAU,gb=wrap(p.th-bh.th)||TAU;   // gap ahead, gap behind
     // natural drift, but only when two get too close do they gently push apart along the ring
     const thr=IDEAL*.6;let c=0;
     if(ga<thr)c-=(thr-ga)/thr*.9;      // crowding the one ahead: ease off
@@ -239,19 +239,19 @@ function park(){const s=$('#star').getBoundingClientRect(),r=s.width/2+16;
   cur.forEach((a,k)=>{const th=k/N*TAU;setM(k,'arrow');a.x=s.left+scrollX+s.width/2+Math.cos(th)*r;a.y=s.top+scrollY+s.height/2+Math.sin(th)*r;
     a.el.style.transform=`translate(${a.x}px,${a.y}px) rotate(${th*57.2958+225}deg)`;});}
 if(CALM){addEventListener('load',()=>document.querySelectorAll('svg').forEach(s=>s.pauseAnimations()));addEventListener('resize',()=>{if(state==='done')park();});}
-function fly(target,ms){
+function fly(target){
   if(CALM)return park();
   AG.forEach(p=>{p.cx=null;p.cvx=p.cvy=0;});
-  const id=run;let last=performance.now();const end=ms?last+ms:Infinity;
+  const id=run;let last=performance.now();
   cur.forEach((a,k)=>{setM(k,'arrow');a.el.style.transition='opacity .5s';if(!a.hid)a.el.style.opacity=1;});
-  return new Promise((res,rej)=>{(function f(now){
-    if(id!==run)return ms?rej('abort'):res();
+  (function f(now){
+    if(id!==run)return;
     const dt=Math.min(.033,(now-last)/1000);last=now;step(dt,target());
-    now<end?requestAnimationFrame(f):res();})(last);});
+    requestAnimationFrame(f);})(last);
 }
 
-/* fluxo principal */
-function clear(){drop();$('#tip').classList.remove('on');alt=false;heroEl.classList.remove('alt');swapTok++;ov.querySelectorAll('.sel,.rip,.scan,.bigstar,.shfill,.boom').forEach(b=>b.remove());
+/* main flow */
+function clear(){drop();$('#tip').classList.remove('on');alt=false;heroEl.classList.remove('alt');swapTok++;ov.querySelectorAll('.sel,.rip,.bigstar,.shfill,.boom').forEach(b=>b.remove());
   LS.forEach(e=>{e._tok=(e._tok||0)+1;e.classList.remove('on');e._moving=false;e.style.transform='';e.style.transition='';if(e.dataset.full!==undefined)setT(e,0);});
   document.body.classList.remove('built');}
 /* after /init: /init turns into the big signature star, the cursors burst out of it like sparks and go straight to work,
@@ -266,7 +266,7 @@ async function intro(o){
   await w(500);
   // sparks
   const t1=850;
-  cur.forEach((a,k)=>{if(k>=B)return;const an=k/B*T+(Math.random()-.5)*.3,r=S0*.55+Math.random()*S0*.9;
+  cur.forEach((a,k)=>{if(k>=B)return;const an=k/B*TAU+(Math.random()-.5)*.3,r=S0*.55+Math.random()*S0*.9;
     a.el.style.opacity=1;mv(k,o.x+Math.cos(an)*r,o.y+Math.sin(an)*r*.85,t1,an*57.2958+135,'cubic-bezier(.08,.85,.2,1)');});
   // 2-second count with the star on screen (counted from when it appeared), sparks drifting slowly around it
   await w(t1);
@@ -285,7 +285,7 @@ function starFinale(){
     if(state!=='done')return b.remove();
     st.classList.add('on','burst');rip(x+W/2,y+H/2);
     const cx=x+W/2,cy=y+H/2;
-    cur.forEach((a,k)=>{if(!a.hid)return;const p=AG[k],an=(k-B)/(N-B)*T+Math.random()*.4,v=520+Math.random()*260;
+    cur.forEach((a,k)=>{if(!a.hid)return;const p=AG[k],an=(k-B)/(N-B)*TAU+Math.random()*.4,v=520+Math.random()*260;
       a.x=cx;a.y=cy;p.cx=cx;p.cy=cy;p.cvx=p.cvy=0;p.vx=Math.cos(an)*v;p.vy=Math.sin(an)*v;
       a.el.style.transform=`translate3d(${cx}px,${cy}px,0)`;a.hid=false;a.el.style.transition='opacity .25s';a.el.style.opacity=1;});
     for(let i=0;i<3;i++){const e=document.createElement('span');e.className='xr';e.style.animationDelay=(i*.18)+'s';st.appendChild(e);setTimeout(()=>e.remove(),1900);}
@@ -301,21 +301,21 @@ async function build(from){
   queue=[...LS].sort((a,b)=>a._y-b._y).filter(e=>e.id!=='star');active.clear();total=LS.length;done=0;cntEl.textContent='starting agents…';
   if(CALM)return finish();
   const o=from||{x:scrollX+innerWidth/2,y:scrollY+innerHeight/2};
-  cur.forEach((a,k)=>{a.x=o.x+(Math.random()-.5)*20;a.y=o.y+(Math.random()-.5)*10;const an=-1.57+(k/N-.5)*1.6;AG[k].vx=Math.cos(an)*520;AG[k].vy=Math.sin(an)*520;});FL.ph=-1.57;
+  cur.forEach((a,k)=>{a.x=o.x+(Math.random()-.5)*20;a.y=o.y+(Math.random()-.5)*10;const an=-1.57+(k/N-.5)*1.6;AG[k].vx=Math.cos(an)*520;AG[k].vy=Math.sin(an)*520;});
   try{await intro(o);hud();
     await Promise.all(cur.slice(0,B).map((_,k)=>agent(k)));finish(true);}catch(e){}
 }
 function finish(natural){
   run++;state='done';
   cur.forEach((a,k)=>{a.hid=!!natural&&k>=B;a.el.style.opacity=a.hid?0:1;});   // the rest of the team waits inside the star
-  ov.querySelectorAll('.sel,.scan,.bigstar').forEach(b=>b.remove());$('#star').classList.remove('burst');
+  ov.querySelectorAll('.sel,.bigstar').forEach(b=>b.remove());$('#star').classList.remove('burst');
   LS.forEach(e=>{e._moving=false;e.style.transform='';e.style.transition='';if(natural&&e.id==='star')return;e.classList.add('on');if(e.dataset.full!==undefined)setT(e,e.dataset.full.length);});
   done=total;hud();cntEl.textContent=`✓ ${total} layers`;
   document.body.classList.add('built');skipB.textContent='↻ rebuild';idleCaret();
   const rid=run;setTimeout(()=>{if(run===rid)hudEl.classList.add('mini');},2500);
   if(touring&&scrollY>0)window.scrollTo({top:0,behavior:'smooth'});   // the build scrolled down with the cursors: come back for the star
   mouse.set=mouse.set&&!TOUCH;
-  fly(()=>mouse.set?{x:mouse.x+scrollX,y:mouse.y+scrollY}:anchor(),0);
+  fly(()=>mouse.set?{x:mouse.x+scrollX,y:mouse.y+scrollY}:anchor());
   if(natural)starFinale();
   if(!tipped&&!CALM)setTimeout(()=>{if(run===rid&&!tipped)$('#tip').classList.add('on');},1600);
 }
@@ -340,7 +340,7 @@ $('#initb').onclick=enter;
 addEventListener('keydown',e=>{if(!initDone&&(e.key==='Enter'||e.key===' ')){e.preventDefault();enter();}});
 gate.addEventListener('click',enter);
 
-/* interações do site */
+/* page interactions */
 $('#tg').onclick=()=>{const l=!document.body.classList.contains('light');setTheme(l);mem.set('theme',l?'light':'dark');};
 function decode(e,to,ms,caret){                // scramble from whatever is shown into `to`; optional caret rides the frontier
   const tok=(e._tok||0)+1;e._tok=tok;const t0=performance.now();
@@ -378,7 +378,7 @@ function tick(){const d=new Date(),t=d.toLocaleTimeString('en-GB',{timeZone:'Ame
   const sec=d.getSeconds();$('#clk').innerHTML=`<b>${SYM[sec%4]}</b>${t.replace(':',sec%2?':':'<span style="opacity:.35">:</span>')}`;}
 tick();setInterval(tick,1000);
 
-/* começo */
+/* start */
 paint();
 LS.forEach(e=>{if(e.dataset.full!==undefined)setT(e,0);});
 typeInit();
