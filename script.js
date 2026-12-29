@@ -1,6 +1,9 @@
 const $=s=>document.querySelector(s);
 const ov=$('#ov'),cntEl=$('#cnt'),prog=$('#prog'),skipB=$('#skip'),spdB=$('#spd'),hudEl=$('#hud'),gate=$('#gate');
 const PASTEL=['#9cc4ea','#a9b8f0','#bba9ec','#d9a7d6','#efadbf','#f2c29c','#e6d18e','#a6d8b8','#8fd0d6','#b7c9f2','#c9b3ee','#e8a9c9','#f4b6a8','#ecc98e','#bfdba0','#9fd3c4'];
+const TOUCH=matchMedia('(pointer:coarse)').matches;
+const CALM=matchMedia('(prefers-reduced-motion:reduce)').matches;   // reduced motion: the page appears finished and the ring stays parked at the star
+const mem={get(k){try{return localStorage.getItem('orbit-'+k);}catch{return null;}},set(k,v){try{localStorage.setItem('orbit-'+k,v);}catch{}}};
 const N=18,B=8;                 // 18 cursors in all; only the first 8 build the page
 const SVG={
   arrow:()=>`<svg width="17" height="17" viewBox="0 0 17 17"><path class="cf" d="M2 2.2c0-.5.5-.8.9-.6l11.6 5.6c.5.2.4.9-.1 1l-4.6 1.2c-.2.1-.4.2-.5.4l-2 4.4c-.2.5-.9.4-1-.1L2 2.2z" stroke-width="1.2" stroke-linejoin="round"/></svg>`,
@@ -31,7 +34,7 @@ const GL='!<>-_\\/[]{}=+*^?#01';
 const rg=n=>{let o='';for(let i=0;i<n;i++)o+=GL[Math.random()*GL.length|0];return o;};
 function setT(e,i,scr){const s=e.dataset.full;const n=scr?Math.min(3,s.length-i):0;
   e.innerHTML=esc(s.slice(0,i))+(n?`<span class="scr">${esc(rg(n))}</span>`:'')+(i+n<s.length?`<span class="gh">${esc(s.slice(i+n))}</span>`:'');}
-if(matchMedia('(pointer:coarse)').matches)$('.hint').textContent='☝ tap the screen';
+if(TOUCH){$('.hint').textContent='tap or hold the screen';$('#tip').textContent='tap, or hold and let go';$('#gh2').textContent='tap to start';}
 const LS=[...$('#pg').querySelectorAll('.L')];
 LS.forEach(e=>{e._p=e.parentElement.closest('.L');if(e.hasAttribute('data-t'))e.dataset.full=e.textContent.trim().replace(/\s+/g,' ');});
 const hud=()=>{cntEl.textContent=`${done} / ${total} layers`;prog.style.width=(total?done/total*100:0)+'%';};
@@ -111,15 +114,17 @@ async function idle(k){
 
 /* ===== orbit: an invisible ring around the mouse. Each cursor has its own orbit centre that glides after the mouse
    (critically damped, so it eases out and back in with no jerk), then rides the ring clockwise around that centre ===== */
-const mouse={x:0,y:0,set:false},fx={burst:null,tight:0,form:null};
+const mouse={x:0,y:0,set:false}  /* viewport coordinates, so the orbit stays with the pointer while the page scrolls */,fx={burst:null,tight:0,form:null,hold:0};
 const FL={ph:0,t:0};
 const AG=cur.map((_,k)=>{const u=((k*5)%N)/(N-1),v=((k*7)%N)/(N-1),w=((k*3)%N)/(N-1);
-  return{vx:0,vy:0,cx:null,cy:null,cvx:0,cvy:0,th:k/N*Math.PI*2,R:78+u*22,w:1.15+v*.45,wc:3.2+w*2.2,ph:k*1.7,corr:0};});
+  return{vx:0,vy:0,cx:null,cy:null,cvx:0,cvy:0,th:k/N*Math.PI*2,R:(78+u*22)*(TOUCH?.62:1),w:1.15+v*.45,wc:3.2+w*2.2,ph:k*1.7,corr:0};});
 const TAU=Math.PI*2,IDEAL=TAU/N;
-function anchor(){const h=$('#nm').getBoundingClientRect();return{x:h.left+scrollX+Math.min(h.width*.45,300),y:h.top+scrollY+h.height/2};}
+function anchor(){
+  if(TOUCH){const s=$('#star').getBoundingClientRect();return{x:Math.min(s.left+s.width/2,innerWidth-66)+scrollX,y:s.top+s.height/2+scrollY};}   // no mouse: the ring's home is the star
+  const h=$('#nm').getBoundingClientRect();return{x:h.left+scrollX+Math.min(h.width*.45,300),y:h.top+scrollY+h.height/2};}
 const FOC=[...document.querySelectorAll('#pg a,#pg button')];
 function focusAt(cx,cy){let m=1e9;for(const el of FOC){const r=el.getBoundingClientRect();const dx=Math.max(r.left-cx,0,cx-r.right),dy=Math.max(r.top-cy,0,cy-r.bottom);m=Math.min(m,Math.hypot(dx,dy));}return Math.max(0,Math.min(1,1-m/90));}
-addEventListener('pointermove',e=>{mouse.x=e.pageX;mouse.y=e.pageY;mouse.set=true;fx.tight=state==='done'?focusAt(e.clientX,e.clientY):0;if(state==='build'&&touring&&e.pointerType==='touch')touring=false;});
+addEventListener('pointermove',e=>{mouse.x=e.clientX;mouse.y=e.clientY;mouse.set=true;fx.tight=state==='done'?focusAt(e.clientX,e.clientY):0;if(state==='build'&&touring&&e.pointerType==='touch')touring=false;});
 /* click on empty space: the cursors leave the orbit and draw the signature star around the click, then fly back */
 /* shapes the cursors can draw: sampled evenly along each outline, one point per cursor */
 function sample(fn,closed){const M=1600,raw=[];for(let i=0;i<=M;i++)raw.push(fn(i/M));
@@ -139,24 +144,55 @@ const SHAPES=[
   {name:'spiral',size:100,pts:sample(u=>{const t=.4+u*3.2*Math.PI,r=t/(3.6*Math.PI);return[r*Math.cos(t),r*Math.sin(t)];},false)},
 ];
 let shapeI=-1;
+/* a quick click or tap draws a shape. Holding gathers the cursors under the pointer; letting go makes them explode into a bigger one.
+   Moving before the hold starts means scrolling or selecting text, so nothing is drawn */
+let press=null,heldAt=-1e9,tipped=false;
+const charge=()=>fx.hold?Math.min(1,(performance.now()-fx.hold)/1200):0;
+/* the star turns and, as it expands back, sends out a ring like a drop in water */
+function pulse(){const st=$('#star');st.classList.remove('flip');void st.offsetWidth;st.classList.add('flip');
+  setTimeout(()=>{if(state!=='done')return;const x=document.createElement('span');x.className='xr ping';st.appendChild(x);setTimeout(()=>x.remove(),1500);},430);}
+function tipOff(){tipped=true;$('#tip').classList.remove('on');}
+function drop(){if(press)clearTimeout(press.timer);press=null;fx.hold=0;document.body.classList.remove('holding');}
+function grab(){press.held=true;if(press.touch)pulse();fx.hold=performance.now();document.body.classList.add('holding');tipOff();
+  if(fx.form&&fx.form.fill)fx.form.fill.remove();fx.form=null;}
 addEventListener('pointerdown',e=>{
-  if(state!=='done'||e.button>2)return;
-  mouse.x=e.pageX;mouse.y=e.pageY;mouse.set=true;
-  if(e.target.closest&&e.target.closest('a,button,#hud'))return;
+  if(state!=='done'||e.button||press||CALM)return;
+  mouse.x=e.clientX;mouse.y=e.clientY;mouse.set=true;
+  if(e.target.closest('a,button,#hud'))return;
+  press={id:e.pointerId,x:e.clientX,y:e.clientY,held:false,touch:e.pointerType==='touch',timer:setTimeout(grab,250)};
+  if(!press.touch)pulse();   // a finger may be starting to scroll, so touch waits for the tap or the hold
+});
+addEventListener('pointermove',e=>{if(press&&e.pointerId===press.id&&!press.held&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)drop();});
+addEventListener('pointerup',e=>{
+  if(!press||e.pointerId!==press.id)return;
+  const held=press.held,c=charge(),touch=e.pointerType==='touch',x=e.pageX,y=e.pageY;drop();
+  if(!held){if(!(touch&&e.target.closest(SWAP))){drawShape(x,y,touch,1);if(touch)pulse();}return;}
+  heldAt=performance.now();pulse();fx.burst={x,y,v:1900+2600*c};
+  const b=document.createElement('span');b.className='boom';b.style.cssText=`left:${x}px;top:${y}px`;b.innerHTML='<i class="xr"></i><i class="xr" style="animation-delay:.12s"></i>';ov.appendChild(b);setTimeout(()=>b.remove(),1500);
+  const id=run;setTimeout(()=>{if(run===id&&!fx.hold)drawShape(x,y,touch,1.15+.45*c);},230);   // let them fly out first
+});
+addEventListener('pointercancel',()=>{drop();mouse.set=false;});
+addEventListener('blur',drop);
+addEventListener('click',e=>{if(performance.now()-heldAt<80){e.preventDefault();e.stopPropagation();}},true);   // the click that ends a hold is not a tap
+addEventListener('contextmenu',e=>{if(fx.hold)e.preventDefault();});
+addEventListener('touchmove',e=>{if(fx.hold&&e.cancelable)e.preventDefault();},{passive:false});
+function drawShape(x,y,touch,scale){
+  tipOff();
   shapeI=(shapeI+1)%SHAPES.length;const sh=SHAPES[shapeI];
+  const size=sh.size*Math.max(1,Math.min(scale,(innerWidth/2-20)/(sh.size*1.3)));
+  const edge=Math.min(150*size/sh.size,innerWidth/2),px=touch?Math.max(edge,Math.min(innerWidth-edge,x)):x;   // keep the whole shape on a narrow screen
   if(fx.form&&fx.form.fill)fx.form.fill.remove();
-  const fl=document.createElementNS('http://www.w3.org/2000/svg','svg'),S=sh.size*1.7;
+  const fl=document.createElementNS('http://www.w3.org/2000/svg','svg'),S=size*1.7;
   fl.setAttribute('viewBox','-1.7 -1.7 3.4 3.4');fl.setAttribute('class','shfill');
-  fl.style.cssText=`left:${e.pageX-S}px;top:${e.pageY-S}px;width:${S*2}px;height:${S*2}px`;
+  fl.style.cssText=`left:${px-S}px;top:${y-S}px;width:${S*2}px;height:${S*2}px`;
   fl.innerHTML=sh.pts.closed?`<path d="${sh.pts.d}" fill="url(#sg)"/>`:`<path d="${sh.pts.d}" fill="none" stroke="url(#sg)" stroke-width=".11" stroke-linecap="round" stroke-linejoin="round"/>`;
   ov.prepend(fl);
-  fx.form={x:e.pageX,y:e.pageY,t0:performance.now(),sh,fill:fl};rip(e.pageX,e.pageY);
-  const st=$('#star');st.classList.remove('flip');void st.offsetWidth;st.classList.add('flip');
-});
+  fx.form={x:px,y,t0:performance.now(),sh,size,fill:fl};rip(x,y);
+}
 let tg=0;
 function step(dt,c){
   FL.t+=dt;tg+=(fx.tight-tg)*Math.min(1,dt*5);
-  const bu=fx.burst;fx.burst=null;
+  const bu=fx.burst,q=charge();fx.burst=null;
   // keep the ring even: a cursor with more empty space ahead than behind speeds up, a crowded one slows down
   const ord=AG.map((p,i)=>i).sort((i,j)=>((AG[i].th%TAU)+TAU)%TAU-((AG[j].th%TAU)+TAU)%TAU);
   for(let n=0;n<N;n++){const p=AG[ord[n]],ah=AG[ord[(n+1)%N]],bh=AG[ord[(n-1+N)%N]];
@@ -170,11 +206,11 @@ function step(dt,c){
   for(let k=0;k<N;k++){const a=cur[k],p=AG[k];
     if(p.cx===null){p.cx=a.x;p.cy=a.y;}
     // 1) orbit centre glides after the mouse (critically damped spring)
-    const wc=p.wc;p.cvx+=((c.x-p.cx)*wc*wc-2*wc*p.cvx)*dt;p.cvy+=((c.y-p.cy)*wc*wc-2*wc*p.cvy)*dt;
+    const wc=fx.hold?14:p.wc;p.cvx+=((c.x-p.cx)*wc*wc-2*wc*p.cvx)*dt;p.cvy+=((c.y-p.cy)*wc*wc-2*wc*p.cvy)*dt;
     p.cx+=p.cvx*dt;p.cy+=p.cvy*dt;
     // 2) point on the ring, clockwise, each at its own rhythm
-    p.th+=p.w*Math.max(.6,Math.min(1.7,1+.12*Math.sin(FL.t*.6+p.ph)+p.corr))*(1+tg*.3)*dt;
-    const R=p.R*(1-tg*.18);let tx=p.cx+Math.cos(p.th)*R,ty=p.cy+Math.sin(p.th)*R,fa=null;
+    p.th+=p.w*Math.max(.6,Math.min(1.7,1+.12*Math.sin(FL.t*.6+p.ph)+p.corr))*(1+tg*.3+q*5)*dt;
+    const R=fx.hold?(TOUCH?46:26)-q*10+(Math.random()-.5)*q*9:p.R*(1-tg*.18);let tx=p.cx+Math.cos(p.th)*R,ty=p.cy+Math.sin(p.th)*R,fa=null;
     if(fx.form&&k===0&&fx.form.fill){const el=(performance.now()-fx.form.t0)/1000,D0=2.1,f=fx.form.fill;
       const g=Math.min(1,el/.35),ease=1-Math.pow(1-g,3),rot=.14*Math.sin(el*2.2);
       const u=Math.max(0,Math.min(1,(el-.32)/.38)),c1=1.70158,c3=c1+1,pop=u?1+c3*Math.pow(u-1,3)+c1*Math.pow(u-1,2):0;   // ease-out-back: a little "like" pop
@@ -183,15 +219,15 @@ function step(dt,c){
       f.style.transform=`rotate(${rot}rad) scale(${(ease*(1+.05*Math.sin(el*9))*(.55+.45*pop)).toFixed(4)})`;
       if(el>=D0){f.remove();fx.form.fill=null;}}
     if(fx.form){const el=(performance.now()-fx.form.t0)/1000,D0=2.1;
-      if(el<D0){const sp=fx.form.sh.pts[k],grow=Math.min(1,el/.35),ease=1-Math.pow(1-grow,3),size=fx.form.sh.size*ease*(1+.05*Math.sin(el*9));
+      if(el<D0){const sp=fx.form.sh.pts[k],grow=Math.min(1,el/.35),ease=1-Math.pow(1-grow,3),size=fx.form.size*ease*(1+.05*Math.sin(el*9));
         const rot=.14*Math.sin(el*2.2),cr=Math.cos(rot),sr=Math.sin(rot),px=sp.x*size,py=sp.y*size;
         const fxp=fx.form.x+px*cr-py*sr,fyp=fx.form.y+px*sr+py*cr;
         const hold=el<D0-.35?1:(D0-el)/.35;              // last moment: blend back toward the orbit
         tx=fxp*hold+tx*(1-hold);ty=fyp*hold+ty*(1-hold);if(hold>.5)fa=sp.ang+rot;}
       else if(k===N-1)fx.form=null;}
     // 3) cursor eases onto that point (critically damped: smooth, no overshoot)
-    const wp=fx.form?13:9;p.vx+=((tx-a.x)*wp*wp-2*wp*p.vx)*dt;p.vy+=((ty-a.y)*wp*wp-2*wp*p.vy)*dt;
-    if(bu){const ex=a.x-bu.x,ey=a.y-bu.y,e=Math.hypot(ex,ey)||1;if(e<320){p.vx+=ex/e*650;p.vy+=ey/e*650;}}
+    const wp=fx.form||fx.hold?13:9;p.vx+=((tx-a.x)*wp*wp-2*wp*p.vx)*dt;p.vy+=((ty-a.y)*wp*wp-2*wp*p.vy)*dt;
+    if(bu){const ex=a.x-bu.x,ey=a.y-bu.y,e=Math.hypot(ex,ey)||1;if(e<320){p.vx+=ex/e*bu.v;p.vy+=ey/e*bu.v;}}
     a.x+=p.vx*dt;a.y+=p.vy*dt;
     const sp=Math.hypot(p.vx,p.vy),tang=fa!==null?fa:p.th+Math.PI/2,mov=Math.atan2(p.vy,p.vx);
     const mix=Math.min(1,sp/400);                                   // slow: follow the orbit tangent; fast: follow motion
@@ -199,7 +235,12 @@ function step(dt,c){
     a.el.style.transform=`translate3d(${a.x}px,${a.y}px,0) rotate(${ang*57.2958+135}deg)`;
   }
 }
+function park(){const s=$('#star').getBoundingClientRect(),r=s.width/2+16;
+  cur.forEach((a,k)=>{const th=k/N*TAU;setM(k,'arrow');a.x=s.left+scrollX+s.width/2+Math.cos(th)*r;a.y=s.top+scrollY+s.height/2+Math.sin(th)*r;
+    a.el.style.transform=`translate(${a.x}px,${a.y}px) rotate(${th*57.2958+225}deg)`;});}
+if(CALM){addEventListener('load',()=>document.querySelectorAll('svg').forEach(s=>s.pauseAnimations()));addEventListener('resize',()=>{if(state==='done')park();});}
 function fly(target,ms){
+  if(CALM)return park();
   AG.forEach(p=>{p.cx=null;p.cvx=p.cvy=0;});
   const id=run;let last=performance.now();const end=ms?last+ms:Infinity;
   cur.forEach((a,k)=>{setM(k,'arrow');a.el.style.transition='opacity .5s';if(!a.hid)a.el.style.opacity=1;});
@@ -210,7 +251,7 @@ function fly(target,ms){
 }
 
 /* fluxo principal */
-function clear(){alt=false;swapTok++;ov.querySelectorAll('.sel,.rip,.scan,.bigstar,.shfill').forEach(b=>b.remove());
+function clear(){drop();$('#tip').classList.remove('on');alt=false;heroEl.classList.remove('alt');swapTok++;ov.querySelectorAll('.sel,.rip,.scan,.bigstar,.shfill,.boom').forEach(b=>b.remove());
   LS.forEach(e=>{e._tok=(e._tok||0)+1;e.classList.remove('on');e._moving=false;e.style.transform='';e.style.transition='';if(e.dataset.full!==undefined)setT(e,0);});
   document.body.classList.remove('built');}
 /* after /init: /init turns into the big signature star, the cursors burst out of it like sparks and go straight to work,
@@ -258,6 +299,7 @@ async function build(from){
   window.scrollTo(0,0);
   LS.forEach(e=>e._y=e.getBoundingClientRect().top+scrollY);
   queue=[...LS].sort((a,b)=>a._y-b._y).filter(e=>e.id!=='star');active.clear();total=LS.length;done=0;cntEl.textContent='starting agents…';
+  if(CALM)return finish();
   const o=from||{x:scrollX+innerWidth/2,y:scrollY+innerHeight/2};
   cur.forEach((a,k)=>{a.x=o.x+(Math.random()-.5)*20;a.y=o.y+(Math.random()-.5)*10;const an=-1.57+(k/N-.5)*1.6;AG[k].vx=Math.cos(an)*520;AG[k].vy=Math.sin(an)*520;});FL.ph=-1.57;
   try{await intro(o);hud();
@@ -271,8 +313,11 @@ function finish(natural){
   done=total;hud();cntEl.textContent=`✓ ${total} layers`;
   document.body.classList.add('built');skipB.textContent='↻ rebuild';idleCaret();
   const rid=run;setTimeout(()=>{if(run===rid)hudEl.classList.add('mini');},2500);
-  fly(()=>mouse.set?mouse:anchor(),0);
+  if(touring&&scrollY>0)window.scrollTo({top:0,behavior:'smooth'});   // the build scrolled down with the cursors: come back for the star
+  mouse.set=mouse.set&&!TOUCH;
+  fly(()=>mouse.set?{x:mouse.x+scrollX,y:mouse.y+scrollY}:anchor(),0);
   if(natural)starFinale();
+  if(!tipped&&!CALM)setTimeout(()=>{if(run===rid&&!tipped)$('#tip').classList.add('on');},1600);
 }
 setInterval(()=>{if(state!=='build'||!touring)return;let y=Infinity;for(const e of active)y=Math.min(y,e._y);
   if(y===Infinity&&queue.length)y=queue[0]._y;if(y===Infinity)return;const t=Math.max(0,y-innerHeight*.35);
@@ -283,7 +328,7 @@ skipB.onclick=()=>state==='build'?finish():build();
 
 /* /init */
 let initDone=false;
-async function typeInit(){const s='/init',el=$('#itx');for(let i=1;i<=s.length;i++){await new Promise(r=>setTimeout(r,110+Math.random()*60));el.textContent=s.slice(0,i);}
+async function typeInit(){const s='/init',el=$('#itx');for(let i=1;i<=s.length;i++){if(!CALM)await new Promise(r=>setTimeout(r,110+Math.random()*60));el.textContent=s.slice(0,i);}
   setTimeout(()=>$('#gh2').classList.add('on'),400);}
 function enter(){
   if(initDone)return;initDone=true;
@@ -293,32 +338,31 @@ function enter(){
 }
 $('#initb').onclick=enter;
 addEventListener('keydown',e=>{if(!initDone&&(e.key==='Enter'||e.key===' ')){e.preventDefault();enter();}});
-gate.addEventListener('click',e=>{if(e.target===gate)enter();});
+gate.addEventListener('click',enter);
 
 /* interações do site */
-$('#tg').onclick=()=>setTheme(!document.body.classList.contains('light'));
+$('#tg').onclick=()=>{const l=!document.body.classList.contains('light');setTheme(l);mem.set('theme',l?'light':'dark');};
 function decode(e,to,ms,caret){                // scramble from whatever is shown into `to`; optional caret rides the frontier
   const tok=(e._tok||0)+1;e._tok=tok;const t0=performance.now();
   return new Promise(res=>{(function f(now){if(e._tok!==tok)return res(false);
-    const p=Math.min(1,(now-t0)/ms),i=Math.floor(p*to.length);
+    const p=CALM?1:Math.min(1,(now-t0)/ms),i=Math.floor(p*to.length);
     const rest=to.slice(i).split('').map(ch=>ch===' '?' ':GL[Math.random()*GL.length|0]).join('');
     e.innerHTML=esc(to.slice(0,i))+(caret?'<span class="kc"></span>':'')+(rest?`<span class="scr">${esc(rest)}</span>`:'');
     if(p<1)requestAnimationFrame(f);else res(true);})(t0);});}
 function idleCaret(){if(state!=='done')return;const e=$('#tg2');const txt=alt?e.dataset.alt:e.dataset.full;e.innerHTML=esc(txt)+'<span class="kc idle"></span>';}
 /* hero: hovering (or tapping) swaps the three lines together, like decrypting a second message */
-const HERO=[$('#k1'),$('#nm'),$('#tg2')];let alt=false,swapTok=0;
-async function swap(on){if(state!=='done'||on===alt)return;alt=on;const my=++swapTok;
-  for(let i=0;i<HERO.length;i++){const e=HERO[i],to=on?e.dataset.alt:e.dataset.full;
+const HERO=[$('#k1'),$('#nm'),$('#tg2')];const SWAP='.nmrow,.k,.tag';let alt=false,swapTok=0;
+async function swap(on){if(state!=='done'||on===alt)return;alt=on;if(on)heroEl.classList.add('alt');const my=++swapTok;
+  for(let i=0;i<HERO.length;i++){const e=HERO[i],to=on?e.dataset.alt:e.dataset.full;if(!on&&e.id==='nm')heroEl.classList.remove('alt');
     const ok=await decode(e,to,[420,700,560][i],true);if(my!==swapTok||state!=='done')return;
     if(ok&&i<HERO.length-1)e.textContent=to;}      // caret leaves this line and moves on to the next
   if(my===swapTok)idleCaret();
   // decryption finished: the star turns, and as it expands back it sends out a pulse, a notice that something changed
-  const st=$('#star');st.classList.remove('flip');void st.offsetWidth;st.classList.add('flip');
-  setTimeout(()=>{if(my!==swapTok)return;const x=document.createElement('span');x.className='xr ping';st.appendChild(x);setTimeout(()=>x.remove(),1500);},430);}
+  if(my===swapTok)pulse();}
 const heroEl=$('.hero');
 heroEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')swap(true);});
 heroEl.addEventListener('pointerleave',e=>{if(e.pointerType!=='touch')swap(false);});
-heroEl.addEventListener('click',()=>{if(matchMedia('(pointer:coarse)').matches)swap(!alt);});
+heroEl.addEventListener('click',e=>{if(TOUCH&&e.target.closest(SWAP))swap(!alt);});
 $('#star').addEventListener('animationend',ev=>{if(ev.animationName==='flip')ev.target.classList.remove('flip');});
 /* links keep their own little re-decode on hover */
 document.querySelectorAll('.row [data-s],.top [data-s]').forEach(e=>{const tgt=e.closest('a')||e;
@@ -335,6 +379,6 @@ function tick(){const d=new Date(),t=d.toLocaleTimeString('en-GB',{timeZone:'Ame
 tick();setInterval(tick,1000);
 
 /* começo */
-setTheme(false);
+paint();
 LS.forEach(e=>{if(e.dataset.full!==undefined)setT(e,0);});
 typeInit();
